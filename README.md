@@ -1,0 +1,54 @@
+![Rusty Reader](docs/images/banner.svg)
+
+# Reader
+
+Reader keeps a local Windows library of news reports grouped by event. Follow a story across publishers, compare the selected report with earlier ones and inspect the exact passages behind a match. No account or model is required.
+
+[Download the latest Windows release](https://github.com/rusty-win-tools/Reader/releases/latest). Extract the x64 or ARM64 archive and run `Reader.exe`.
+
+## Build a reading list
+
+1. **Import files** or drop UTF-8 RSS/Atom (`.rss`, `.atom`, `.xml`, `.rdf`), plain text (`.txt`, `.md`) or saved HTML (`.html`, `.htm`). **Paste report** also accepts a publisher, an optional headline and an optional date. Review the selection and any errors before adding it.
+2. Choose an event or search its reports, sources and titles. **Save** keeps it under **Saved**. The report picker runs from oldest to newest; dates are UTC. Missing dates use import time, with import order breaking ties.
+3. In **What’s new**, the first report is the baseline. **New** means no matching earlier passage in this event. **Repeated** means similar wording with the same number and negation cues. **Changes** flags similar passages whose digits or negation differ; this can overlap the other filters. Read the earlier excerpt in place or select **Read #…** to inspect the whole report. **Full report** shows the imported text, source and any available article link.
+4. **Organize** explains the placement and lets you rename a group, edit a source label, separate a report, move it to another event or merge whole events. Existing reports are not automatically regrouped later. Removing a report affects only Reader's copy. Removing the last report also removes that event.
+
+For plain text, use a short headline followed by a blank line, or a `# ` heading. Otherwise Reader derives a title from the opening sentence. For HTML, Reader prefers `article`, then `main`, then `body`; it extracts text, not layout. Markup is not executed. A feed may supply only a headline or summary. Reader never downloads the linked article.
+
+## Optional public feed refresh
+
+Everything above works offline. Under **Public feeds**, enter the final public HTTPS feed path, check the address and confirm **Download once**. You can save the address during review, then choose **Refresh** and confirm each later request. **Forget** removes the shortcut but keeps the reports and their provenance. A local file import never subscribes you.
+
+Use a public DNS name on port 443, without login details, private tokens, query parameters or a fragment. Reader rejects private/reserved addresses, pins the checked DNS results for the request, does not use a proxy or follow redirects, and sets connection/request timeouts. If a site needs login, a redirect or a query string, import a saved feed instead. Only the confirmed feed is requested; the site sees your IP address and requested path. No library data is sent. There are no background refreshes, remote images or tracking scripts.
+
+## Matching and limitations
+
+- Reader lowercases and stems English words, ignoring common filler words. It compares distinct stems from up to 24 headline terms and 35 terms in the opening 440 characters using Dice overlap (`2 × common / combined counts`). Headlines have twice the weight of the opening. When both dates are known, direct matches must be within seven days.
+- A candidate qualifies with an exact two-stem headline or three shared headline stems and 67% overlap. Weaker headline matches need corroboration: two headline stems at 52% and four opening stems at 30%, or one headline stem and five opening stems at 62%. With no headline match, eight opening stems and 80% overlap are required. The strongest candidate wins; ties favor the last imported.
+- Identical stories from the same source are skipped on reimport. A changed story with the same source and item ID or link is kept as a separate revision in the matching event. Removing a report does not blacklist it from future imports.
+- Lines, sentences and semicolon-separated clauses are compared to earlier reports, one best passage per earlier report. Matching requires equal word-stem sets or at least two shared stems and 78% Dice overlap. Numbers and explicit negative words are checked separately. The comparison examines up to 300 passages per report and 5,000 earlier passages, newest first; a partial result is marked.
+- These are **wording matches, not fact checks or proof of independent reporting**. Shared names, syndication, reordered numbers, paraphrases, missing timestamps, partial feeds, unusual HTML, abbreviations and languages other than English may produce mistakes. Check sources and correct groups as needed.
+- Limits: 64 files, 400 reports and 12 MiB of extracted text per import; 4 MiB per input, 192 KiB per report, 2,000 reports and 24 MiB of text per library. XML with custom DTDs is not accepted.
+
+The library, including imported text, source information, public feed paths, saved events and corrections, is stored unencrypted in `%LOCALAPPDATA%\Reader\library.json`. Appearance preferences are alongside it. Close Reader before backing up or restoring this file. Reader does not replace an unreadable library. Original files are never modified.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+O / Ctrl+N | Import files / paste a report |
+| Ctrl+F | Search events |
+| Alt+Left / Alt+Right | Older / newer report in the event |
+| Ctrl+D | Toggle Saved |
+| Ctrl+B | Toggle compact sidebar |
+| Esc | Cancel an import preview or dialog |
+
+## Build locally
+
+Use stable Rust for Windows MSVC, Visual Studio C++ Build Tools, Windows SDK, Rustfmt and Clippy. The included `pulse_ui` uses eframe/egui. Cargo manages XML/HTML parsing (`roxmltree`, `scraper`, `ego-tree`), manual HTTPS (`reqwest` with native TLS), text and dates (`regex`, `rust-stemmers`, `unicode-segmentation`, `chrono`), JSON persistence (`serde`, `serde_json`), file dialogs (`rfd`), errors (`anyhow`) and Windows resources (`winresource`). The first build may need internet access to fetch crates.
+
+```powershell
+cargo test --locked
+cargo clippy --all-targets --locked -- -D warnings
+.\release.ps1
+```
+
+Tests use fixture articles and do not contact live feeds. The release script builds for the host by default and writes the verified archive to `dist`. For cross-compilation, install the target and corresponding MSVC libraries before using `-Architecture x64` or `-Architecture arm64`.

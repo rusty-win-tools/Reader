@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="250" viewBox="0 0 1080 250" role="img" aria-label="Rusty Reader for Windows">
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".38"><stop stop-color="#0a101e"/><stop offset="1" stop-color="#15273e"/></linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#60e6c4" opacity=".19"/></pattern>
+  </defs>
+  <rect width="1080" height="250" rx="22" fill="url(#bg)"/>
+  <rect x="705" width="375" height="250" rx="22" fill="url(#dots)"/>
+  <g fill="none" stroke="#60e6c4"><circle cx="921" cy="125" r="105" opacity=".12"/><circle cx="921" cy="125" r="87" opacity=".26"/></g>
+  <g transform="translate(862 66) scale(1.84)"><rect width="64" height="64" rx="14" fill="#111a28"/><path d="M32 18 23 13 11 13 11 46 23 46 32 51 41 46 53 46 53 13 41 13 32 18 32 51 M18 24 25 26 M18 33 25 35 M39 26 46 24 M39 35 46 33" stroke="#60e6c4" stroke-width="4.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="54" y="60" fill="#60e6c4" font-weight="600" font-size="15" letter-spacing="3">RUSTY   /   WINDOWS</text>
+    <text x="50" y="143" fill="#f0f5fc" font-size="76" font-weight="700">Reader</text>
+    <text x="54" y="196" fill="#b5c8df" font-size="22">Compare overlapping articles and see new details</text>
+  </g>
+</svg>
