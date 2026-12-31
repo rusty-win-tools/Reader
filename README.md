@@ -75,6 +75,23 @@ The library, including imported text, source information, public feed paths, sav
 | Ctrl+B | Toggle compact sidebar |
 | Esc | Cancel an import preview or dialog |
 
+## WinUI 3 preview
+
+The optional WinUI 3 interface uses a local Rust engine. It stores its own settings
+and Worksets under `%LOCALAPPDATA%\Rusty\Reader.WinUI`. The release downloads
+still use the original interface; some features and shortcuts differ.
+
+From the repository root, with the .NET 10 SDK, Windows App Runtime 2, stable Rust
+for MSVC, Visual C++ tools and the Windows SDK:
+
+```powershell
+dotnet build .\winui\RustyReader.csproj -c Release -r win-x64
+cargo test --locked --release --manifest-path .\winui\engine\Cargo.toml
+```
+
+Open `RustyReader.exe` in the build output. Keep `rusty-reader-engine.exe` and
+the other output files beside it. Press **Ctrl+Alt+J** for Worksets and help.
+
 ## Build locally
 
 Use stable Rust for Windows MSVC, Visual Studio C++ Build Tools, Windows SDK, Rustfmt and Clippy. The included `pulse_ui` uses eframe/egui. Cargo manages XML/HTML parsing (`roxmltree`, `scraper`, `ego-tree`), manual HTTPS (`reqwest` with native TLS), text and dates (`regex`, `rust-stemmers`, `unicode-segmentation`, `chrono`), JSON persistence (`serde`, `serde_json`), file dialogs (`rfd`), errors (`anyhow`) and Windows resources (`winresource`). The first build may need internet access to fetch crates.
