@@ -40,17 +40,22 @@ public sealed partial class MainWindow
 
     private void ShowFullReport(JsonElement article)
     {
+        var actions = RustyUi.Toolbar();
         if (comparisonOrigin is { } origin)
-            passages.Children.Add(Command($"Back to comparison #{origin.Original}", ReturnAsync));
-        passages.Children.Add(Paragraph($"From: {article.GetProperty("origin")}"));
+            actions.Children.Add(Command($"Back to comparison #{origin.Original}", ReturnAsync));
         string body = article.GetProperty("body").ToString();
-        var commands = Tools(Command("Copy text", () => CopyReportAsync(body, false)));
-        passages.Children.Add(commands);
+        actions.Children.Add(Command("Copy text", () => CopyReportAsync(body, false)));
+        var originText = Hint($"From: {article.GetProperty("origin")}");
+        originText.IsTextSelectionEnabled = true;
+        var source = new StackPanel { Spacing = 8, Children = { actions, originText } };
         if (article.GetProperty("web").GetString() is string url)
         {
-            commands.Children.Add(Command("Copy link", () => CopyReportAsync(url, true)));
-            passages.Children.Add(Paragraph(url));
+            actions.Children.Add(Command("Copy link", () => CopyReportAsync(url, true)));
+            var address = Hint(url);
+            address.IsTextSelectionEnabled = true;
+            source.Children.Add(address);
         }
+        passages.Children.Add(RustyUi.Inset(source));
         passages.Children.Add(Paragraph(body));
     }
 
@@ -80,7 +85,10 @@ public sealed partial class MainWindow
         var prompt = new ContentDialog
         {
             XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = "Library details",
-            Content = new ScrollViewer { Content = Paragraph($"{profile.GetProperty("file")}\n\n{detail}"), MaxHeight = 300 },
+            Content = new ScrollViewer { MaxHeight = 300, Content = new StackPanel { Spacing = 10, Children =
+            {
+                Caption("Local library file"), RustyUi.Inset(Paragraph(profile.GetProperty("file").ToString())), Paragraph(detail)
+            } } },
             PrimaryButtonText = ready ? "Reload" : "Try again", SecondaryButtonText = ready ? "Save separate copy" : "",
             CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close
         };

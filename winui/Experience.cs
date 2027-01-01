@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -16,15 +17,16 @@ public sealed partial class MainWindow
     private readonly ListView events = new() { IsItemClickEnabled = true };
     private readonly TextBlock eventCount = Caption("Opening library…");
     private readonly TextBlock headline = Heading("Opening library…");
-    private readonly TextBlock metadata = Caption("");
-    private readonly TextBlock comparison = Caption("");
-    private readonly ComboBox reports = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ComboBox view = new() { MinWidth = 138 };
-    private readonly StackPanel passages = new() { Spacing = 14, Padding = new Thickness(0, 0, 12, 10) };
+    private readonly TextBlock metadata = Hint("");
+    private readonly TextBlock comparison = Hint("");
+    private readonly ComboBox reports = new() { HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
+    private readonly ComboBox view = new() { MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly StackPanel reportHeader = new() { Spacing = 7, Visibility = Visibility.Collapsed };
+    private readonly StackPanel passages = new() { Spacing = 16, MaxWidth = 860, Padding = new Thickness(0, 3, 12, 10) };
     private readonly ScrollViewer articleView = new();
-    private readonly TextBox publisher = new() { Header = "Publisher", MaxLength = 100, PlaceholderText = "Source name", Width = 190 };
+    private readonly TextBox publisher = new() { Header = "Publisher", MaxLength = 100, PlaceholderText = "Source name" };
     private readonly TextBox reportTitle = new() { Header = "Headline (optional)", MaxLength = 200 };
-    private readonly TextBox published = new() { Header = "Date (optional)", PlaceholderText = "YYYY-MM-DD", MaxLength = 60, Width = 175 };
+    private readonly TextBox published = new() { Header = "Date (optional)", PlaceholderText = "YYYY-MM-DD", MaxLength = 60 };
     private readonly TextBox paste = new()
     {
         Header = "Report text", AcceptsReturn = true, PlaceholderText = "Paste a report to compare it with earlier coverage…",
@@ -40,16 +42,20 @@ public sealed partial class MainWindow
     private readonly TextBlock groupName = Heading("");
     private readonly TextBlock placement = Paragraph("");
     private readonly TextBlock provenance = Paragraph("");
-    private readonly StackPanel manage = new() { Spacing = 12 };
+    private readonly StackPanel manage = new() { Spacing = 12, Visibility = Visibility.Collapsed };
+    private readonly Border organizeEmpty = RustyUi.Empty("\uE8F1", "Choose an event first",
+        "Select a report in the reading list to review its placement, edit the source or move it to another event.");
     private readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(280) };
     private readonly ProgressBar loading = new() { IsIndeterminate = true, Visibility = Visibility.Collapsed };
     private readonly Button favorite = new() { Content = "Save event", IsEnabled = false };
+    private readonly Button organize = new() { Content = "Organize", IsEnabled = false };
     private readonly TextBox feedAddress = new()
     {
         Header = "Public RSS or Atom address", PlaceholderText = "https://publisher.example/feed.xml", MaxLength = 2048
     };
     private readonly ListView feeds = new();
-    private readonly TextBlock feedInfo = Caption("Choose Save address while reviewing a download.");
+    private readonly TextBlock feedInfo = Hint("");
+    private readonly Panel feedActions = RustyUi.Toolbar();
     private readonly ProgressBar downloading = new() { IsIndeterminate = true, Visibility = Visibility.Collapsed };
     private JsonElement selected;
     private bool busy, binding;
@@ -76,11 +82,19 @@ public sealed partial class MainWindow
         return grid;
     }
 
-    private static StackPanel Tools(params FrameworkElement[] controls)
+    private static TextBlock Hint(string text)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var item in controls) row.Children.Add(item);
-        return row;
+        var hint = Caption(text);
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.TextTrimming = TextTrimming.None;
+        return hint;
+    }
+
+    private static Border ReadingHint(string glyph, string label, string description)
+    {
+        var hint = RustyUi.Empty(glyph, label, description);
+        hint.Style = StyleFor("Inset");
+        return hint;
     }
 
     private Button Command(string name, Func<Task> run, bool primary = false) => ActionButton(name, () => RunAsync(run), primary);
@@ -112,19 +126,21 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(reports, "Reports from oldest to newest");
         AutomationProperties.SetName(view, "Comparison filter");
         AutomationProperties.SetName(destination, "Choose a destination event");
+        AutomationProperties.SetName(articleView, "Report passages and comparisons");
+        ToolTipService.SetToolTip(favorite, "Save or unsave this event (Ctrl+D)");
+        events.ItemContainerStyle = feeds.ItemContainerStyle = StyleFor("ResultItem");
         ScrollViewer.SetVerticalScrollBarVisibility(paste, ScrollBarVisibility.Auto);
         foreach (var option in new[] { "All passages", "New", "Repeated", "Changes", "Full report" }) view.Items.Add(option);
         view.SelectedIndex = 0;
         headline.TextWrapping = TextWrapping.Wrap;
         headline.MaxLines = 2;
         headline.TextTrimming = TextTrimming.CharacterEllipsis;
-        comparison.TextWrapping = TextWrapping.Wrap;
-        comparison.TextTrimming = TextTrimming.None;
+        headline.FontSize = 18;
         articleView.Content = passages;
-        var columns = new Grid { ColumnSpacing = 12 };
-        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 230, MaxWidth = 320 });
-        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
-        columns.Children.Add(Card(Layout(2, search, Row(savedOnly, eventCount, new TextBlock()), events)));
+        eventCount.TextAlignment = TextAlignment.Right;
+        eventCount.VerticalAlignment = VerticalAlignment.Center;
+        var library = Card(Layout(2, search, RustyUi.Cells((savedOnly, 1.25), (eventCount, 1)), events));
+        library.Padding = new Thickness(12);
         var more = new MenuFlyout();
         void ReportAction(string label, Func<Task> action)
         {
@@ -134,53 +150,91 @@ public sealed partial class MainWindow
         }
         ReportAction("Copy citation…", () => ShareAsync(false));
         ReportAction("Export report with citation…", () => ShareAsync(true));
+        more.Items.Add(new MenuFlyoutSeparator());
         ReportAction("Undo or redo library change…", PreviousAsync);
         ReportAction("Library details and recovery…", LibraryAsync);
         olderReport.Click += async (_, _) => await GuardAsync(() => RunAsync(() => StepAsync(-1)));
         newerReport.Click += async (_, _) => await GuardAsync(() => RunAsync(() => StepAsync(1)));
-        var timeline = Row(olderReport, reports, newerReport);
-        var detail = Card(Layout(4, headline, Row(new TextBlock(), timeline, view), metadata, comparison, articleView,
-            Row(favorite, new TextBlock(), Tools(new Button { Content = "More", Flyout = more },
-                ActionButton("Organize", () => { GoTo(2); return Task.CompletedTask; })))));
-        Grid.SetColumn(detail, 1);
-        columns.Children.Add(detail);
-        AddPage("Reading list", "\uE8F1", Layout(1, loading, columns),
+        organize.Click += (_, _) => GoTo(2);
+        reportHeader.Children.Add(headline);
+        reportHeader.Children.Add(metadata);
+        reportHeader.Children.Add(RustyUi.Pair(Row(olderReport, reports, newerReport), view, 420, 2.2));
+        reportHeader.Children.Add(comparison);
+        var actions = RustyUi.Toolbar(favorite, organize, new Button { Content = "More", Flyout = more });
+        var detail = Card(Layout(1, reportHeader, articleView, actions));
+        const double split = 680;
+        var readingPage = new ScrollViewer { Content = RustyUi.Pair(library, detail, split, .52) };
+        readingPage.SizeChanged += (_, e) =>
+        {
+            detail.Height = Math.Max(436, e.NewSize.Height);
+            library.Height = e.NewSize.Width < split ? 250 : detail.Height;
+        };
+        loading.VerticalAlignment = VerticalAlignment.Top;
+        loading.IsHitTestVisible = false;
+        AddPage("Reading list", "\uE8F1", new Grid { Children = { readingPage, loading } },
             () => ShowPageAsync(() => RefreshAsync(EventId, ReportId)),
-            Tools(ActionButton("Paste report", () => { GoTo(1); return Task.CompletedTask; }), Command("Import files", () => ReviewAsync(false), true)));
-        AddPage("Add reports", "\uE8A5", Layout(3, Row(publisher, reportTitle, published),
-            Caption("Use a date, a timestamp with a time zone or leave blank for import time. Text limit: 192 KiB."),
-            Row(Heading("Paste a report"), new TextBlock(), Command("Clear draft", ClearDraftAsync)), paste,
-            Caption("Files: RSS, Atom, XML, text, Markdown and saved HTML. Reader only imports local copies.")),
-            commands: Tools(Command("Import files", () => ReviewAsync(false)), Command("Review pasted text", () => ReviewAsync(true), true)));
+            RustyUi.Toolbar(ActionButton("Paste report", () => { GoTo(1); return Task.CompletedTask; }), Command("Import files", () => ReviewAsync(false), true)));
+        var draftSize = Hint("0 / 192 KiB");
+        draftSize.VerticalAlignment = VerticalAlignment.Center;
+        paste.TextChanged += (_, _) =>
+        {
+            int bytes = Encoding.UTF8.GetByteCount(paste.Text.Trim().Replace("\r\n", "\n"));
+            draftSize.Text = bytes > 192 * 1024 ? "Over the 192 KiB limit" : $"{bytes / 1024.0:N1} / 192 KiB";
+        };
+        var fields = RustyUi.Pair(RustyUi.Cells((publisher, 1), (reportTitle, 1.5)), published, 590, 2.6);
+        var draft = Layout(2, fields, Hint("Enter a date, a timestamp with a time zone, or leave blank for import time."), paste,
+            Row(draftSize, new Grid(), Command("Clear draft", ClearDraftAsync)),
+            Hint("Import local RSS, Atom, XML, text, Markdown or saved HTML files. Reader keeps a copy and never changes the originals."));
+        AddPage("Add reports", "\uE8A5", draft, commands: RustyUi.Toolbar(
+            Command("Import files", () => ReviewAsync(false)), Command("Review pasted text", () => ReviewAsync(true), true)));
 
         groupName.TextWrapping = TextWrapping.Wrap;
-        manage.Children.Add(groupName);
-        manage.Children.Add(placement);
-        manage.Children.Add(provenance);
-        manage.Children.Add(Tools(Command("Rename event", () => LabelAsync(false)), Command("Edit source", () => LabelAsync(true))));
-        manage.Children.Add(destinationFilter);
-        manage.Children.Add(destination);
-        manage.Children.Add(Tools(moveReport, mergeEvents));
-        manage.Children.Add(Tools(separateReport, Command("Remove report", () => OrganizeAsync("remove"))));
-        manage.Children.Add(Paragraph("Reader matches headline and opening words within seven days when both dates are known. New imports do not regroup existing reports."));
+        var context = Card(new StackPanel { Spacing = 10, Children =
+        {
+            groupName, provenance, RustyUi.Toolbar(Command("Rename event", () => LabelAsync(false)), Command("Edit source", () => LabelAsync(true))),
+            RustyUi.Inset(new StackPanel { Spacing = 6, Children = { Caption("Why this report is here"), placement } }),
+            Hint("Reader compares headlines and opening words within seven days when both dates are known. Imports do not regroup existing reports.")
+        } });
+        var move = Card(new StackPanel { Spacing = 10, Children =
+        {
+            Heading("Move or merge"), destinationFilter, destination,
+            Hint("Move just this report or merge every report in the current event into the destination."),
+            RustyUi.Toolbar(moveReport, mergeEvents)
+        } });
+        var separate = Card(new StackPanel { Spacing = 10, Children =
+        {
+            Heading("This report only"),
+            Hint("Start a separate event or remove Reader’s copy. Removing the last report also removes its event."),
+            RustyUi.Toolbar(separateReport, Command("Remove report", () => OrganizeAsync("remove")))
+        } });
+        manage.Children.Add(RustyUi.Pair(context, new StackPanel { Spacing = 12, Children = { move, separate } }, 670));
         destinationFilter.TextChanged += (_, _) => FilterDestinations();
         destination.SelectionChanged += (_, _) => moveReport.IsEnabled = mergeEvents.IsEnabled = destination.SelectedItem != null;
         moveReport.Click += async (_, _) => await GuardAsync(() => RunAsync(() => OrganizeAsync("move")));
         mergeEvents.Click += async (_, _) => await GuardAsync(() => RunAsync(() => OrganizeAsync("merge")));
         separateReport.Click += async (_, _) => await GuardAsync(() => RunAsync(() => OrganizeAsync("separate")));
-        AddPage("Organize", "\uE8B7", new ScrollViewer { Content = Card(manage) }, () => ShowPageAsync(OrganizePageAsync),
+        AddPage("Organize", "\uE8B7", new ScrollViewer { Content = new Grid { Children = { manage, organizeEmpty } } }, () => ShowPageAsync(OrganizePageAsync),
             ActionButton("Back to reading", () => { GoTo(0); return Task.CompletedTask; }));
         AutomationProperties.SetName(feeds, "Saved feed addresses");
-        var feedForm = Layout(-1, feedAddress, Paragraph("Offline by default. Use a final public HTTPS path without credentials, private tokens, query parameters or fragments. Each download needs your confirmation."),
-            Command("Download once…", () => DownloadAsync(false), true), downloading);
-        var saved = Layout(2, Heading("Saved addresses"), feedInfo, feeds,
-            Tools(Command("Refresh…", () => DownloadAsync(true)), Command("Forget…", ForgetAsync)));
-        AddPage("Public feeds", "\uE968", Layout(1, Card(feedForm), Card(saved)), () => ShowPageAsync(FeedsAsync),
+        var feedForm = new StackPanel { Spacing = 10, Children =
+        {
+            feedAddress, Hint("Use a final public HTTPS path without credentials, private tokens, query parameters or fragments."),
+            Command("Download once…", () => DownloadAsync(false), true), downloading,
+            RustyUi.Inset(Hint("Reader stays offline until you confirm a download. It never refreshes feeds in the background."))
+        } };
+        feedActions.Children.Add(Command("Refresh…", () => DownloadAsync(true)));
+        feedActions.Children.Add(Command("Forget…", ForgetAsync));
+        var saved = new StackPanel { Spacing = 10, Children = { Heading("Saved addresses"), feedInfo, feeds, feedActions } };
+        var feedPage = new ScrollViewer { Content = RustyUi.Pair(Card(feedForm), Card(saved), 650, .93) };
+        feedPage.SizeChanged += (_, e) => feeds.MaxHeight = Math.Max(180, e.NewSize.Height - 185);
+        AddPage("Public feeds", "\uE968", feedPage, () => ShowPageAsync(FeedsAsync),
             Command("Import local files", () => ReviewAsync(false)));
 
         events.ItemClick += async (_, e) =>
         {
-            if (e.ClickedItem is ListViewItem { Tag: ulong id }) await GuardAsync(() => RunAsync(() => ReadAsync(id)));
+            if (e.ClickedItem is not ListViewItem { Tag: ulong id }) return;
+            await GuardAsync(() => RunAsync(() => ReadAsync(id)));
+            if (EventId == id && readingPage.ActualWidth < split) detail.StartBringIntoView();
         };
         reports.SelectionChanged += async (_, _) =>
         {
@@ -196,6 +250,10 @@ public sealed partial class MainWindow
             debounce.Start();
         }
         search.TextChanging += (_, _) => Lookup();
+        search.KeyDown += (_, e) =>
+        {
+            if (e.Key == VirtualKey.Escape) { search.Text = ""; e.Handled = true; }
+        };
         savedOnly.Checked += (_, _) => Lookup();
         savedOnly.Unchecked += (_, _) => Lookup();
         debounce.Tick += async (_, _) =>
@@ -261,14 +319,14 @@ public sealed partial class MainWindow
         if (busy || hostDialog) return;
         busy = true;
         loading.Visibility = Visibility.Visible;
-        events.IsEnabled = reports.IsEnabled = favorite.IsEnabled = feeds.IsEnabled = view.IsEnabled = false;
+        events.IsEnabled = reports.IsEnabled = favorite.IsEnabled = organize.IsEnabled = feeds.IsEnabled = view.IsEnabled = false;
         olderReport.IsEnabled = newerReport.IsEnabled = false;
         feedAddress.IsReadOnly = true;
         paste.IsReadOnly = publisher.IsReadOnly = reportTitle.IsReadOnly = published.IsReadOnly = true;
         try { await action(); }
         finally
         {
-            favorite.IsEnabled = reports.IsEnabled = HasReport;
+            favorite.IsEnabled = organize.IsEnabled = reports.IsEnabled = HasReport;
             olderReport.IsEnabled = reports.SelectedIndex > 0;
             newerReport.IsEnabled = reports.SelectedIndex >= 0 && reports.SelectedIndex + 1 < reports.Items.Count;
             events.IsEnabled = feeds.IsEnabled = view.IsEnabled = true;
@@ -283,6 +341,14 @@ public sealed partial class MainWindow
         }
     }
 
+    private void ReadingState(string glyph, string title, string message)
+    {
+        reportHeader.Visibility = Visibility.Collapsed;
+        articleView.ChangeView(null, 0, null, true);
+        passages.Children.Clear();
+        passages.Children.Add(ReadingHint(glyph, title, message));
+    }
+
     private async Task RefreshAsync(ulong? preferred = null, ulong? report = null, bool reload = false)
     {
         JsonElement result;
@@ -290,24 +356,32 @@ public sealed partial class MainWindow
         catch (PreviewException) when (!HasReport)
         {
             eventCount.Text = "Unavailable";
-            headline.Text = "Cannot open the library";
-            metadata.Text = "Use More → Library details and recovery to try again.";
+            ReadingState("\uE7BA", "Cannot open the library", "Use More → Library details and recovery to try again.");
             throw;
         }
         if (reload) comparisonOrigin = null;
         events.Items.Clear();
         foreach (var e in result.GetProperty("events").EnumerateArray())
         {
-            var name = Label((e.GetProperty("saved").GetBoolean() ? "★  " : "") + e.GetProperty("title"));
+            bool saved = e.GetProperty("saved").GetBoolean();
+            string source = e.GetProperty("source").ToString();
+            int total = e.GetProperty("count").GetInt32();
+            string count = $"{total:N0} {(total == 1 ? "report" : "reports")}";
+            var name = RustyUi.Cell((saved ? "★  " : "") + e.GetProperty("title"));
+            name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
             name.TextWrapping = TextWrapping.Wrap;
             name.MaxLines = 3;
-            var info = Caption($"{e.GetProperty("count")} reports  ·  {e.GetProperty("source")}");
-            var item = new ListViewItem { Tag = e.GetProperty("id").GetUInt64(), Content = Layout(-1, name, info),
-                Padding = new Thickness(8, 10, 8, 10), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            var info = RustyUi.Cells((RustyUi.Cell(source, muted: true), 1.35),
+                (RustyUi.Cell(count, numeric: true, muted: true), 1));
+            var item = new ListViewItem { Tag = e.GetProperty("id").GetUInt64(),
+                Content = new StackPanel { Spacing = 4, Children = { name, info } } };
+            AutomationProperties.SetName(item, $"{(saved ? "Saved, " : "")}{e.GetProperty("title")}, {source}, {count}");
             events.Items.Add(item);
             if (Equals(item.Tag, preferred)) events.SelectedItem = item;
         }
-        eventCount.Text = $"{events.Items.Count} / {result.GetProperty("total")}";
+        int eventTotal = result.GetProperty("total").GetInt32();
+        eventCount.Text = $"{events.Items.Count:N0} / {eventTotal:N0}";
+        ToolTipService.SetToolTip(eventCount, $"{events.Items.Count:N0} of {eventTotal:N0} events");
         if (events.SelectedIndex < 0 && events.Items.Count > 0) events.SelectedIndex = 0;
         if (events.SelectedItem is ListViewItem { Tag: ulong id })
         {
@@ -318,11 +392,12 @@ public sealed partial class MainWindow
         comparisonOrigin = null;
         reports.Items.Clear();
         favorite.Content = "Save event";
-        headline.Text = "No events in this view";
-        ToolTipService.SetToolTip(headline, null);
-        metadata.Text = comparison.Text = "";
-        passages.Children.Clear();
-        passages.Children.Add(Paragraph("Import local reports or paste an article. Clear your search or Saved filter to see all events."));
+        if (eventTotal == 0)
+            ReadingState("\uE8F1", "Start a reading list", "Paste a report or import local news files. Reader groups related reports so you can compare their wording.");
+        else if (string.IsNullOrWhiteSpace(search.Text) && savedOnly.IsChecked == true)
+            ReadingState("\uE734", "No saved events", "Clear Saved only and use Save event (Ctrl+D) to keep an event here.");
+        else
+            ReadingState("\uE721", "No matching events", "Try another search, press Esc in the search box or clear Saved only.");
     }
 
     private async Task ReadAsync(ulong id, ulong? report = null)
@@ -346,9 +421,11 @@ public sealed partial class MainWindow
                 if (Equals(item.Tag, ReportId)) reports.SelectedItem = item;
             }
             favorite.Content = selected.GetProperty("saved").GetBoolean() ? "Unsave event" : "Save event";
+            reportHeader.Visibility = Visibility.Visible;
             headline.Text = selected.GetProperty("article").GetProperty("title").ToString();
             ToolTipService.SetToolTip(headline, headline.Text);
             metadata.Text = $"{selected.GetProperty("source")}  ·  {selected.GetProperty("when")}  ·  Report {reports.SelectedIndex + 1} of {reports.Items.Count}";
+            ToolTipService.SetToolTip(reports, metadata.Text);
             ShowPassages();
         }
         finally { binding = false; }
@@ -367,6 +444,7 @@ public sealed partial class MainWindow
             return;
         }
         int repeated = 0, changes = 0, index = 0;
+        bool baseline = selected.GetProperty("baseline").GetBoolean();
         foreach (var detail in selected.GetProperty("passages").EnumerateArray())
         {
             int passage = index++;
@@ -375,33 +453,50 @@ public sealed partial class MainWindow
             if (repeats > 0) repeated++;
             if (changed) changes++;
             if ((view.SelectedIndex == 1 && repeats > 0) || (view.SelectedIndex == 2 && repeats == 0) || (view.SelectedIndex == 3 && !changed)) continue;
-            var block = new StackPanel { Spacing = 5 };
-            string label = repeats == 0 ? "New" : $"Repeated in {repeats} earlier";
-            if (selected.GetProperty("baseline").GetBoolean()) label = "Baseline";
-            block.Children.Add(Label(label + (changed ? "  ·  Numbers or negation differ" : "")));
-            block.Children.Add(Paragraph(detail.GetProperty("text").ToString()));
+            var block = new StackPanel { Spacing = 6 };
+            if (!baseline)
+            {
+                string label = repeats == 0 ? "New" : $"Repeated in {repeats} earlier";
+                var status = RustyUi.Toolbar(RustyUi.Badge(label));
+                if (changed) status.Children.Add(RustyUi.Badge("Numbers or negation differ"));
+                block.Children.Add(status);
+            }
+            string text = detail.GetProperty("text").ToString();
+            block.Children.Add(Paragraph(text));
             int n = detail.GetProperty("matches").GetInt32();
             if (n > 0)
             {
                 var earlier = detail.GetProperty("primary");
                 ulong earlierId = earlier.GetProperty("report").GetUInt64();
-                var actions = Tools(Command($"Read #{earlierId}", () => OpenEarlierAsync(earlierId)),
-                    Command($"Compare all ({n})", () => EvidenceAsync(passage, detail.GetProperty("text").ToString())));
-                block.Children.Add(Card(Layout(-1, Label(earlier.GetProperty("relation").ToString()),
-                    Caption($"{earlier.GetProperty("source")}  ·  {earlier.GetProperty("when")}"),
-                    Paragraph(earlier.GetProperty("excerpt").ToString()), actions)));
+                var actions = RustyUi.Toolbar(Command($"Read #{earlierId}", () => OpenEarlierAsync(earlierId)),
+                    Command($"Compare all ({n})", () => EvidenceAsync(passage, text)));
+                passages.Children.Add(RustyUi.Pair(block, EarlierPassage(earlier, "excerpt", actions), 700));
             }
-            passages.Children.Add(block);
+            else passages.Children.Add(block);
         }
-        if (passages.Children.Count == 0) passages.Children.Add(Paragraph("No matching passages. Choose Full report for the complete text."));
-        string counts = selected.GetProperty("baseline").GetBoolean() ? "First report · Baseline." :
+        if (passages.Children.Count == 0) passages.Children.Add(ReadingHint("\uE71C", "No matching passages",
+            "Choose All passages to reset the comparison filter or Full report to read the complete text."));
+        string counts = baseline ? "First report · Baseline." :
             $"{index - repeated} new  ·  {repeated} repeated  ·  {changes} changes. Wording matches are not fact checks.";
         comparison.Text = (selected.GetProperty("partial").GetBoolean() ? "Partial comparison · See Full report for the rest. " : "") + counts;
+    }
+
+    private static Border EarlierPassage(JsonElement item, string field, FrameworkElement actions)
+    {
+        var relation = RustyUi.Cell(item.GetProperty("relation").ToString());
+        relation.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        var excerpt = Paragraph(item.GetProperty(field).ToString());
+        excerpt.FontSize = 15;
+        return RustyUi.Inset(new StackPanel { Spacing = 6, Children =
+        {
+            relation, Hint($"{item.GetProperty("source")}  ·  {item.GetProperty("when")}"), excerpt, actions
+        } });
     }
 
     private async Task EvidenceAsync(int passage, string text)
     {
         var history = new StackPanel { Spacing = 12 };
+        history.Children.Add(Hint("Selected passage"));
         history.Children.Add(Paragraph(text));
         ulong? read = null;
         var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = "Earlier coverage", CloseButtonText = "Close",
@@ -423,11 +518,15 @@ public sealed partial class MainWindow
                 ulong id = item.GetProperty("report").GetUInt64();
                 var open = new Button { Content = $"Read report #{id}" };
                 open.Click += (_, _) => { read = id; dialog.Hide(); };
-                history.Children.Add(Card(Layout(-1, Label(item.GetProperty("relation").ToString()),
-                    Caption($"{item.GetProperty("source")}  ·  {item.GetProperty("when")}"), Paragraph(item.GetProperty("text").ToString()), open)));
+                history.Children.Add(EarlierPassage(item, "text", open));
                 start++;
             }
-            if (start < data.GetProperty("total").GetInt32()) history.Children.Add(more);
+            int remaining = data.GetProperty("total").GetInt32() - start;
+            if (remaining > 0)
+            {
+                more.Content = $"More matches  ·  {remaining:N0} remaining";
+                history.Children.Add(more);
+            }
         }
         await LoadAsync();
         await ShowReaderDialogAsync(dialog);
@@ -467,26 +566,36 @@ public sealed partial class MainWindow
         string? address = result.GetProperty("address").GetString();
         bool canRemember = address != null && !result.GetProperty("saved").GetBoolean();
         var remember = new CheckBox { Content = "Save address for manual refresh", Visibility = ShowIf(canRemember) };
-        var reviews = new ListView { SelectionMode = ListViewSelectionMode.Multiple, MaxHeight = 280 };
+        var reviews = new ListView { SelectionMode = ListViewSelectionMode.Multiple, MaxHeight = 280,
+            ItemContainerStyle = StyleFor("ResultItem") };
         AutomationProperties.SetName(reviews, "Select reports to add");
         int duplicates = 0;
         foreach (var item in result.GetProperty("articles").EnumerateArray())
         {
             bool duplicate = item.GetProperty("duplicate").GetBoolean();
             if (duplicate) duplicates++;
+            var title = RustyUi.Cell(item.GetProperty("title").ToString());
+            title.TextWrapping = TextWrapping.Wrap;
+            title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+            var excerpt = Paragraph(item.GetProperty("excerpt").ToString());
+            excerpt.FontSize = 14;
+            excerpt.LineHeight = 20;
             var entry = new ListViewItem
             {
-                Tag = reviews.Items.Count, IsEnabled = !duplicate, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Content = Layout(-1, Label(item.GetProperty("title").ToString()), Caption(
-                    (duplicate ? "Already imported  ·  " : "") + $"{item.GetProperty("source")}  ·  {item.GetProperty("when").GetString() ?? "Import time"}"),
-                    Caption(item.GetProperty("origin").ToString()), Paragraph(item.GetProperty("excerpt").ToString()))
+                Tag = reviews.Items.Count, IsEnabled = !duplicate,
+                Content = new StackPanel { Spacing = 4, Children =
+                {
+                    title, Hint((duplicate ? "Already imported  ·  " : "") +
+                        $"{item.GetProperty("source")}  ·  {item.GetProperty("when").GetString() ?? "Import time"}"),
+                    RustyUi.Cell(item.GetProperty("origin").ToString(), muted: true), excerpt
+                } }
             };
             ToolTipService.SetToolTip(entry, item.GetProperty("origin").ToString());
             reviews.Items.Add(entry);
             if (!duplicate) reviews.SelectedItems.Add(entry);
         }
         var warnings = string.Join("\n", result.GetProperty("warnings").EnumerateArray().Select(w => w.ToString()));
-        var addressLabel = Caption(address ?? "");
+        var addressLabel = Hint(address ?? "");
         addressLabel.Visibility = ShowIf(address != null);
         if (address != null) ToolTipService.SetToolTip(addressLabel, address);
         var all = new Button { Content = "Select new" };
@@ -497,19 +606,24 @@ public sealed partial class MainWindow
         };
         var none = new Button { Content = "Clear selection" };
         none.Click += (_, _) => reviews.SelectedItems.Clear();
+        var form = new StackPanel { Spacing = 9, Children =
+        {
+            addressLabel, remember,
+            new ScrollViewer { Content = Paragraph(warnings), MaxHeight = 90, Visibility = ShowIf(warnings.Length > 0) },
+            RustyUi.Toolbar(all, none, RustyUi.Badge($"{duplicates} already added")), reviews
+        } };
         var prompt = new ContentDialog
         {
-            XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = $"Review {reviews.Items.Count} reports",
-            Content = Layout(-1, addressLabel, remember,
-                new ScrollViewer { Content = Paragraph(warnings), MaxHeight = 90, Visibility = ShowIf(warnings.Length > 0) },
-                Tools(all, none, Caption($"{duplicates} already added")), reviews),
+            XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = $"Review {reviews.Items.Count} {(reviews.Items.Count == 1 ? "report" : "reports")}",
+            Content = new ScrollViewer { Content = form, MaxHeight = 440 },
             PrimaryButtonText = "Add selected", CloseButtonText = "Cancel", IsPrimaryButtonEnabled = reviews.SelectedItems.Count > 0
         };
         void Update()
         {
             int count = reviews.SelectedItems.Count;
             prompt.IsPrimaryButtonEnabled = count > 0 || remember.IsChecked == true;
-            prompt.PrimaryButtonText = count > 0 ? $"Add {count} reports" : "Save address";
+            prompt.PrimaryButtonText = count > 0 ? $"Add {count} {(count == 1 ? "report" : "reports")}" :
+                remember.IsChecked == true ? "Save address" : "Add selected";
         }
         reviews.SelectionChanged += (_, _) => Update();
         remember.Click += (_, _) => Update();
@@ -535,8 +649,9 @@ public sealed partial class MainWindow
         foreach (var address in result.EnumerateArray())
             feeds.Items.Add(new ListViewItem { Tag = address.ToString(), Content = new TextBlock
                 { Text = address.ToString(), TextWrapping = TextWrapping.Wrap }, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+        feeds.Visibility = feedActions.Visibility = ShowIf(feeds.Items.Count > 0);
         feedInfo.Text = feeds.Items.Count == 0 ? "Save an address while reviewing a download. Local imports never subscribe you." :
-            "Select a feed to refresh it once or remove its shortcut. There is no background refresh.";
+            "Select a feed to refresh it once or remove its shortcut. Forgetting a feed keeps its reports.";
         if (feeds.Items.Count > 0) feeds.SelectedIndex = 0;
     }
 
@@ -549,11 +664,12 @@ public sealed partial class MainWindow
         var review = await CallAsync(new { op = "prepareFeed", address = input, saved });
         string address = review.GetProperty("address").ToString();
         var warning = Layout(-1, Paragraph("The publisher can see your IP address and this path. No library data is sent."),
-            new ScrollViewer { MaxHeight = 170, Content = Paragraph(address) },
+            RustyUi.Inset(new ScrollViewer { MaxHeight = 170, Content = Paragraph(address) }),
             Paragraph("Only confirm a public path with no private tokens. Redirects are not followed. Review entries before adding them."));
         var prompt = new ContentDialog
         {
-            XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = "Contact this public feed?", Content = warning,
+            XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = "Contact this public feed?",
+            Content = new ScrollViewer { Content = warning, MaxHeight = 390 },
             PrimaryButtonText = "Download once", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close
         };
         var answer = await ShowReaderDialogAsync(prompt);
@@ -615,9 +731,10 @@ public sealed partial class MainWindow
 
     private async Task OrganizePageAsync()
     {
-        groupName.Text = HasReport ? selected.GetProperty("title").ToString() : "Choose an event in the reading list.";
-        foreach (var item in manage.Children.Skip(1)) item.Visibility = ShowIf(HasReport);
+        manage.Visibility = ShowIf(HasReport);
+        organizeEmpty.Visibility = ShowIf(!HasReport);
         if (!HasReport) return;
+        groupName.Text = selected.GetProperty("title").ToString();
         placement.Text = selected.GetProperty("reason").ToString();
         provenance.Text = $"Report #{ReportId}  ·  {selected.GetProperty("source")}  ·  {selected.GetProperty("article").GetProperty("title")}";
         separateReport.IsEnabled = reports.Items.Count > 1;
